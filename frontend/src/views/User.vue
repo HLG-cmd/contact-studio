@@ -129,12 +129,20 @@ async function toggleStatus(row) {
   }
 }
 async function resetPwd(row) {
-  await ElMessageBox.confirm(`确定重置用户「${row.nickname}」的密码为 12345678 吗？`, '提示', { type: 'warning' })
+  try {
+    await ElMessageBox.confirm(`确定重置用户「${row.nickname}」的密码为 12345678 吗？`, '提示', { type: 'warning' })
+  } catch {
+    return
+  }
   await http.put(`/users/${row.id}/reset-password`)
   ElMessage.success('密码已重置为 12345678')
 }
 async function remove(row) {
-  await ElMessageBox.confirm(`删除用户「${row.nickname}」后，该用户的所有联系人和分组也将被删除，确定吗？`, '提示', { type: 'warning' })
+  try {
+    await ElMessageBox.confirm(`删除用户「${row.nickname}」后，该用户的所有联系人和分组也将被删除，确定吗？`, '提示', { type: 'warning' })
+  } catch {
+    return
+  }
   await http.delete('/users/' + row.id)
   ElMessage.success('已删除')
   load()

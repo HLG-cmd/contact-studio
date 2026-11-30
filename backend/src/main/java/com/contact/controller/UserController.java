@@ -90,7 +90,17 @@ public class UserController {
         if (id == UserContext.id()) {
             throw new BizException("不能禁用自己");
         }
-        int s = ((Number) b.get("status")).intValue() == 1 ? 1 : 0;
+        Object raw = b.get("status");
+        if (raw == null) {
+            throw new BizException("状态参数不能为空");
+        }
+        int parsed;
+        try {
+            parsed = raw instanceof Number ? ((Number) raw).intValue() : Integer.parseInt(raw.toString().trim());
+        } catch (NumberFormatException e) {
+            throw new BizException("状态参数格式不正确");
+        }
+        int s = parsed == 1 ? 1 : 0;
         jdbc.update("UPDATE sys_user SET status=? WHERE id=?", s, id);
         return Result.ok();
     }

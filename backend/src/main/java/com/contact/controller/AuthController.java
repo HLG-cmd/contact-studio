@@ -84,6 +84,9 @@ public class AuthController {
     @GetMapping("/me")
     public Result<Map<String, Object>> me() {
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT " + COLS + " FROM sys_user WHERE id=?", UserContext.id());
+        if (rows.isEmpty()) {
+            throw new BizException(401, "用户不存在或登录已失效");
+        }
         return Result.ok(profile(rows.get(0)));
     }
 
@@ -102,6 +105,9 @@ public class AuthController {
         jdbc.update("UPDATE sys_user SET nickname=?, phone=?, email=? WHERE id=?",
                 nickname, phone.isEmpty() ? null : phone, email.isEmpty() ? null : email, UserContext.id());
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT " + COLS + " FROM sys_user WHERE id=?", UserContext.id());
+        if (rows.isEmpty()) {
+            throw new BizException(401, "用户不存在或登录已失效");
+        }
         return Result.ok(profile(rows.get(0)));
     }
 

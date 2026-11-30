@@ -82,7 +82,11 @@ async function save() {
   load()
 }
 async function remove(row) {
-  await ElMessageBox.confirm(`删除分组「${row.name}」后，其中的联系人将变为未分组，确定吗？`, '提示', { type: 'warning' })
+  try {
+    await ElMessageBox.confirm(`删除分组「${row.name}」后，其中的联系人将变为未分组，确定吗？`, '提示', { type: 'warning' })
+  } catch {
+    return
+  }
   await http.delete('/groups/' + row.id)
   ElMessage.success('已删除')
   load()

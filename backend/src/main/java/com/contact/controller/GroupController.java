@@ -97,7 +97,19 @@ public class GroupController {
 
     private static int sort(Map<String, Object> b) {
         Object v = b.get("sortOrder");
-        int s = v == null ? 1 : ((Number) v).intValue();
+        if (v == null || v.toString().trim().isEmpty()) {
+            return 1;
+        }
+        int s;
+        try {
+            if (v instanceof Number) {
+                s = ((Number) v).intValue();
+            } else {
+                s = Integer.parseInt(v.toString().trim());
+            }
+        } catch (NumberFormatException e) {
+            throw new BizException("排序序号格式不正确");
+        }
         if (s < 0) {
             throw new BizException("排序序号不能为负数");
         }

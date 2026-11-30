@@ -34,9 +34,10 @@
         </el-radio-group>
         <div class="grow"></div>
         <template v-if="selection.length">
-          <el-select v-model="moveGroupId" placeholder="移至分组" style="width: 150px" @change="batchMoveGroup">
+          <el-select v-model="moveGroupId" placeholder="移至分组" style="width: 170px" @change="batchMoveGroup">
             <el-option label="未分组" :value="0" />
-            <el-option v-for="g in groups" :key="g.id" :label="g.name" :value="g.id" />
+            <el-option v-for="g in batchMoveGroups" :key="g.id" :label="g.name" :value="g.id" />
+            <el-option v-if="hasMixedOwners" disabled label="所选跨用户，仅支持未分组" :value="-1" />
           </el-select>
           <el-button type="danger" plain @click="batchDelete">删除所选（{{ selection.length }}）</el-button>
         </template>
@@ -143,6 +144,12 @@ const formGroups = computed(() => {
   const ownerId = form.id ? form.userId : session.user.id
   return groups.value.filter((g) => g.userId === ownerId)
 })
+const selectionOwnerIds = computed(() => [...new Set(selection.value.map((r) => r.userId))])
+const hasMixedOwners = computed(() => selectionOwnerIds.value.length > 1)
+const batchMoveGroups = computed(() => {
+  if (selectionOwnerIds.value.length !== 1) return []
+  return groups.value.filter((g) => g.userId === selectionOwnerIds.value[0])
+})
 const rules = {
   name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
   phone: [
@@ -192,7 +199,11 @@ function openForm(row) {
   visible.value = true
 }
 async function save(force = false) {
-  await formRef.value.validate()
+  try {
+    await formRef.value.validate()
+  } catch {
+    return
+  }
   const payload = { ...form, force }
   try {
     if (form.id) await http.put('/contacts/' + form.id, payload)
@@ -202,7 +213,11 @@ async function save(force = false) {
     load()
   } catch (err) {
     if (err && err.code === 409) {
-      await ElMessageBox.confirm(err.msg || '存在同名同号联系人，是否继续保存？', '重复提醒', { type: 'warning' })
+      try {
+        await ElMessageBox.confirm(err.msg || '存在同名同号联系人，是否继续保存？', '重复提醒', { type: 'warning' })
+      } catch {
+        return
+      }
       await save(true)
     }
   }
@@ -212,26 +227,37 @@ async function toggleFav(row) {
   load()
 }
 async function remove(row) {
-  await ElMessageBox.confirm(`确定将联系人「${row.name}」移入回收站吗？`, '提示', { type: 'warning' })
+  try {
+    await ElMessageBox.confirm(`确定将联系人「${row.name}」移入回收站吗？`, '提示', { type: 'warning' })
+  } catch {
+    return
+  }
   await http.delete('/contacts/' + row.id)
   ElMessage.success('已移入回收站')
   load()
 }
 async function batchDelete() {
-  await ElMessageBox.confirm(`确定将所选 ${selection.value.length} 位联系人移入回收站吗？`, '提示', { type: 'warning' })
+  try {
+    await ElMessageBox.confirm(`确定将所选 ${selection.value.length} 位联系人移入回收站吗？`, '提示', { type: 'warning' })
+  } catch {
+    return
+  }
   await http.post('/contacts/batch-delete', { ids: selection.value.map((r) => r.id) })
   ElMessage.success('已移入回收站')
   load()
 }
 async function batchMoveGroup(gid) {
-  if (gid === undefined || gid === null) return
-  await http.put('/contacts/batch-group', {
-    ids: selection.value.map((r) => r.id),
-    groupId: gid === 0 ? null : gid
-  })
-  ElMessage.success('已批量移动分组')
-  moveGroupId.value = undefined
-  load()
+  if (gid === undefined || gid === null || gid === -1) return
+  try {
+    await http.put('/contacts/batch-group', {
+      ids: selection.value.map((r) => r.id),
+      groupId: gid === 0 ? null : gid
+    })
+    ElMessage.success('已批量移动分组')
+    load()
+  } finally {
+    moveGroupId.value = undefined
+  }
 }
 async function restoreRow(row) {
   await http.put(`/contacts/${row.id}/restore`)
@@ -239,13 +265,21 @@ async function restoreRow(row) {
   load()
 }
 async function permanentDeleteRow(row) {
-  await ElMessageBox.confirm(`确定彻底删除联系人「${row.name}」吗？此操作不可撤销！`, '警告', { type: 'warning' })
+  try {
+    await ElMessageBox.confirm(`确定彻底删除联系人「${row.name}」吗？此操作不可撤销！`, '警告', { type: 'warning' })
+  } catch {
+    return
+  }
   await http.delete(`/contacts/${row.id}/permanent`)
   ElMessage.success('已彻底删除')
   load()
 }
 async function clearRecycle() {
-  await ElMessageBox.confirm('确定清空回收站中所有联系人吗？此操作不可撤销！', '警告', { type: 'warning' })
+  try {
+    await ElMessageBox.confirm('确定清空回收站中所有联系人吗？此操作不可撤销！', '警告', { type: 'warning' })
+  } catch {
+    return
+  }
   await http.delete('/contacts/recycle/clear')
   ElMessage.success('回收站已清空')
   load()
@@ -272,7 +306,17 @@ async function doImport({ file }) {
   fd.append('file', file)
   const r = await http.post('/contacts/import', fd)
   const skipText = r.skipped ? `，跳过重复 ${r.skipped} 条` : ''
-  ElMessage.success(`导入完成：成功 ${r.ok} 条，失败 ${r.fail} 条${skipText}`)
+  const summary = `成功 ${r.ok} 条，失败 ${r.fail} 条${skipText}`
+  if (r.errors && r.errors.length) {
+    const details = r.errors.slice(0, 15).join('\n') + (r.errors.length > 15 ? `\n...等共 ${r.errors.length} 条错误` : '')
+    ElMessageBox.alert(`${summary}\n\n失败明细：\n${details}`, '导入结果', {
+      confirmButtonText: '知道了',
+      type: 'warning',
+      customStyle: { whiteSpace: 'pre-line' }
+    }).catch(() => {})
+  } else {
+    ElMessage.success(`导入完成：${summary}`)
+  }
   groups.value = await http.get('/groups/all')
   load()
 }

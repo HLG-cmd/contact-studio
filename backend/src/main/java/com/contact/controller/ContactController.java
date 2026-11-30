@@ -253,11 +253,14 @@ public class ContactController {
         int ok = 0;
         int fail = 0;
         int skipped = 0;
+        List<String> errors = new ArrayList<>();
         boolean first = true;
+        int lineNo = 0;
         long uid = UserContext.id();
         BufferedReader br = new BufferedReader(new StringReader(text));
         String line;
         while ((line = br.readLine()) != null) {
+            lineNo++;
             if (line.trim().isEmpty()) {
                 continue;
             }
@@ -271,7 +274,7 @@ public class ContactController {
             try {
                 // 严格校验 7 列：姓名,手机号,邮箱,公司,职位,分组,生日，防止缺列导致字段错位
                 if (c.size() != 7) {
-                    throw new BizException("CSV 列数不正确");
+                    throw new BizException("列数应为 7 列（当前 " + c.size() + " 列）");
                 }
                 String name = cell(c, 0);
                 String phone = cell(c, 1);
@@ -286,7 +289,11 @@ public class ContactController {
                     Validators.checkLength(gn, "分组名称", 30);
                 }
                 if (birthday != null) {
-                    LocalDate.parse(birthday);
+                    try {
+                        LocalDate.parse(birthday);
+                    } catch (Exception ex) {
+                        throw new BizException("生日格式应为 yyyy-MM-dd");
+                    }
                 }
                 if (hasDuplicate(uid, name, phone, null)) {
                     skipped++;
@@ -296,14 +303,23 @@ public class ContactController {
                 Long gid = gn == null ? null : groupByName(gn);
                 jdbc.update(INSERT, name, phone, email, company, position, gid, uid, birthday, null);
                 ok++;
+            } catch (BizException e) {
+                fail++;
+                if (errors.size() < 50) {
+                    errors.add("第 " + lineNo + " 行：" + e.getMessage());
+                }
             } catch (Exception e) {
                 fail++;
+                if (errors.size() < 50) {
+                    errors.add("第 " + lineNo + " 行：数据格式错误");
+                }
             }
         }
         Map<String, Object> m = new HashMap<>();
         m.put("ok", ok);
         m.put("fail", fail);
         m.put("skipped", skipped);
+        m.put("errors", errors);
         return Result.ok(m);
     }
 
